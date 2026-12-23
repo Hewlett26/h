@@ -1,7 +1,6 @@
 <p align="center">
 <img src="logo.png" alt="H programming language logo" width="180">
 </p>
-{=html}
 <p align="center">
 **A little less C, a little more H.**
 </p>
