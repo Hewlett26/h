@@ -1,18 +1,10 @@
-```{=html}
 <p align="center">
-```
-`<img src="assets/logo.png" alt="H programming language logo" width="180">`{=html}
-```{=html}
+<img src="logo.png" alt="H programming language logo" width="180">
 </p>
-```
-```{=html}
+{=html}
 <p align="center">
-```
 **A little less C, a little more H.**
-
-```{=html}
 </p>
-```
 H is a small compiled programming language I'm building because I like what C can do, but want the code to be simpler to write.
 
 H uses indentation for blocks, so you can leave the semicolons and curly braces behind. It has its own compiler, HCl, which currently translates H into C. GCC or Clang then builds the program.
