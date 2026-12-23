@@ -2,7 +2,7 @@
 <img src="logo.png" alt="H programming language logo" width="180">
 </p>
 <p align="center">
-**A little less C, a little more H.**
+<b>A little less C, a little more H.</b>
 </p>
 H is a small compiled programming language I'm building because I like what C can do, but want the code to be simpler to write.
 
