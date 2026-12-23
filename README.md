@@ -1,0 +1,157 @@
+```{=html}
+<p align="center">
+```
+`<img src="assets/logo.png" alt="H programming language logo" width="180">`{=html}
+```{=html}
+</p>
+```
+```{=html}
+<p align="center">
+```
+**A little less C, a little more H.**
+
+```{=html}
+</p>
+```
+H is a small compiled programming language I'm building because I like what C can do, but want the code to be simpler to write.
+
+H uses indentation for blocks, so you can leave the semicolons and curly braces behind. It has its own compiler, HCl, which currently translates H into C. GCC or Clang then builds the program.
+
+H is early work. Things are changing, and not every planned feature is ready yet.
+
+## A quick look
+
+```h
+int main():
+    for i in range(10):
+        if i % 2 == 0:
+            print("%d\n", i)
+        else:
+            continue
+    return 0
+```
+
+## Build HCl
+
+You'll need:
+
+- A C11 compiler, such as GCC or Clang
+- GNU Make
+- Linux or another POSIX system
+
+On Arch Linux, the usual build tools are available in `base-devel`:
+
+```bash
+sudo pacman -S --needed base-devel
+```
+
+Build the compiler from the project directory:
+
+```bash
+make
+```
+
+HCl will be created at `build/hcl`.
+
+## Compile a program
+
+```bash
+./build/h examples/hello.hc
+```
+
+That creates an executable called `examples/hello`. Run it with:
+
+```bash
+./examples/hello
+```
+
+Or compile and run in one go:
+
+```bash
+./build/h --run examples/hello.hc
+```
+
+You can choose which C compiler HCl uses:
+
+```bash
+./build/h --cc gcc examples/hello.hc
+./build/h --cc clang examples/hello.hc
+```
+
+You can also set `HCC=gcc` or `HCC=clang` in your environment.
+
+## A few things H can do
+
+- Functions, parameters and return values
+- Typed variables and type aliases
+- Integer, floating-point, character, boolean and string values
+- Pointers and pointer operations
+- Fixed-size arrays and array initializers
+- Structs, fields and pointer member access
+- Arithmetic, comparison, logical and bitwise operators
+- `if`, `elif`, `else`, `while` and `do ... while`
+- `for` loops using `range(...)`
+- `break`, `continue`, `switch`, `goto` and labels
+- Recursion and function calls
+- `print()` with C-style format strings
+- `input()` with an optional prompt
+- C preprocessor directives, including `#include`
+
+The examples directory has small programs showing these features.
+
+## Using C headers
+
+HCl passes preprocessor directives such as `#include <stdint.h>` through to the generated C code. The C compiler processes the header. H also recognises several common fixed-width integer types, so this works:
+
+```h
+#include <stdint.h>
+
+int main():
+    uint32_t value = 42
+    print("value: %u\n", value)
+    return 0
+```
+
+Quoted headers next to an H source file are also searched when compiling.
+
+This is the beginning of C interoperability, not the whole thing. H does not yet read arbitrary C header declarations into its own type checker. Calling functions or using custom types declared only in a C header may therefore need additional H declarations or compiler support that is not in this version.
+
+## Current limits
+
+- `for` loops currently work with `range(...)`, not arbitrary collections.
+- List literals and automatic collection iteration are not implemented.
+- `try/catch` is not implemented.
+- String concatenation and `string.length` are not implemented.
+- C header declarations are not automatically imported into H's semantic analysis.
+- `input()` reuses an internal buffer; a later call replaces the previous result.
+- `--run` does not forward command-line arguments to the compiled program.
+- The compiler driver currently uses POSIX process and file APIs. Windows is not supported by this version.
+
+Unsupported constructs should produce an error instead of being silently ignored.
+
+## Tests
+
+Run the examples with:
+
+```bash
+make test
+```
+
+To build HCl and compile the generated C with Clang:
+
+```bash
+make clean
+make CC=clang test
+```
+
+The test suite covers the included language examples and a local C header include.
+
+## What's next?
+
+The immediate goal is to make the language and compiler reliable. Later, I'd like H to have more complete C interoperability and additional compilation targets. For now, the C backend keeps the compiler small and lets me focus on the language itself.
+
+H started as an attempt to make C a little nicer to write. It grew into a language and compiler of its own. I'm seeing how far I can take it.
+
+## Licence
+
+H is licensed under the GNU General Public License, version 3. See [LICENSE](LICENSE).
