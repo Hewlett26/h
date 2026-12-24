@@ -120,6 +120,43 @@ This is the beginning of C interoperability, not the whole thing. H does not yet
 
 Unsupported constructs should produce an error instead of being silently ignored.
 
+## Benchmarks against C
+
+H aims to provide the performance of C while offering a simpler syntax. To get an initial idea of how the two compare, I ran an integer arithmetic benchmark in both languages.
+
+### Benchmark
+
+Both programs execute 50 million iterations of the same arithmetic operation:
+
+```c
+x = (x * 251 + i % 997) % 65521;
+```
+
+The final checksum was `27454` in both programs.
+
+### Results
+
+Seven runs were performed on the same machine, alternating between C and H.
+
+| Run | C (real) | H (real) |
+|---:|---:|---:|
+| 1 | 0.440s | 0.439s |
+| 2 | 0.439s | 0.439s |
+| 3 | 0.439s | 0.438s |
+| 4 | 0.446s | 0.448s |
+| 5 | 0.442s | 0.440s |
+| 6 | 0.440s | 0.440s |
+| 7 | 0.439s | 0.439s |
+| **Average** | **0.4407s** | **0.4404s** |
+
+### Conclusion
+
+In this benchmark, H achieved execution times effectively identical to C, with both producing the same checksum.
+
+This is an encouraging result for H's first release. Since H currently compiles through a C backend, the generated C benefits from the underlying C compiler's optimisations.
+
+**Note:** This is an initial benchmark, not a comprehensive performance evaluation. The exact compiler optimisation flags used by H's backend were not recorded, so the results should not be interpreted as a definitive apples-to-apples comparison. More benchmarks covering floating-point arithmetic, arrays, function calls and other workloads are needed.
+
 ## Tests
 
 Run the examples with:
