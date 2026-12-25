@@ -286,7 +286,7 @@ static int scan_quoted(Lexer *lexer, char quote, TokenType type)
 
     size_t column = lexer->column;
 
-advance(lexer); /* opening quote */
+advance(lexer);
 
     const char *start = lexer->source + lexer->position;
 
@@ -334,7 +334,7 @@ fprintf(stderr, "Lexer error at %zu:%zu: empty character literal\n", line, colum
 
 
 
-advance(lexer); /* closing quote */
+advance(lexer);
 
     return emit_token(lexer, type, start, length, line, column);
 
@@ -494,7 +494,6 @@ advance(lexer);
 
 
 
-    /* Blank lines and comment-only lines do not affect indentation. */
 
     if (current_char(lexer) == '\n' || current_char(lexer) == '\0' ||
 

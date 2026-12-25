@@ -34,6 +34,9 @@ struct Symbol {
 struct Scope {
     Scope *parent;
     Symbol *symbols;
+    Symbol **table;
+    size_t capacity;
+    size_t count;
 };
 
 struct StructInfo {
@@ -135,11 +138,55 @@ static void scope_free(Scope *scope)
         free(symbol);
         symbol = next;
     }
+    free(scope->table);
     free(scope);
+}
+
+static size_t slice_hash(SourceSlice name)
+{
+    size_t hash = 2166136261u;
+    for (size_t i = 0; i < name.length; i++)
+        hash = (hash ^ (unsigned char)name.start[i]) * 16777619u;
+    return hash;
+}
+
+static void table_put(Symbol **table, size_t capacity, Symbol *symbol)
+{
+    size_t i = slice_hash(symbol->name) & (capacity - 1);
+    while (table[i])
+        i = (i + 1) & (capacity - 1);
+    table[i] = symbol;
+}
+
+static void scope_index(Scope *scope, Symbol *added)
+{
+    scope->count++;
+    if (scope->count <= 8)
+        return;
+    if (scope->table && scope->count * 2 <= scope->capacity) {
+        table_put(scope->table, scope->capacity, added);
+        return;
+    }
+    size_t capacity = scope->capacity ? scope->capacity * 2 : 32;
+    Symbol **table = calloc(capacity, sizeof(*table));
+    free(scope->table);
+    scope->table = table;
+    scope->capacity = table ? capacity : 0;
+    if (!table)
+        return;
+    for (Symbol *s = scope->symbols; s; s = s->next)
+        table_put(table, capacity, s);
 }
 
 static Symbol *lookup_local(Scope *scope, SourceSlice name)
 {
+    if (scope && scope->table) {
+        size_t mask = scope->capacity - 1;
+        for (size_t i = slice_hash(name) & mask; scope->table[i]; i = (i + 1) & mask)
+            if (slice_equal(scope->table[i]->name, name))
+                return scope->table[i];
+        return NULL;
+    }
     for (Symbol *s = scope ? scope->symbols : NULL; s; s = s->next)
         if (slice_equal(s->name, name))
             return s;
@@ -177,6 +224,7 @@ static Symbol *declare_symbol(Analyzer *a, Scope *scope, SourceSlice name,
     symbol->kind = kind;
     symbol->next = scope->symbols;
     scope->symbols = symbol;
+    scope_index(scope, symbol);
     return symbol;
 }
 

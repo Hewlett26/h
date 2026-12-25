@@ -4,8 +4,6 @@
 #include <stddef.h>
 #include "lexer.h"
 
-/* Non-owning view into the original source buffer. Keep that buffer alive
- * until the AST has been freed. */
 typedef struct {
     const char *start;
     size_t length;
@@ -102,8 +100,6 @@ struct ASTNode {
     } as;
 };
 
-/* Returns NULL on syntax errors or allocation failure. The token array and
- * source buffer remain caller-owned. AST slices borrow the source buffer. */
 ASTNode *parser_parse(const Token *tokens, size_t token_count);
 void ast_free(ASTNode *node);
 

@@ -95,7 +95,7 @@ static int parse_options(int argc, char **argv, Options *options)
             return 2;
         }
         if (strcmp(argv[i], "--version") == 0) {
-            puts("HCl 0.1.0");
+            puts("HCl 0.1.1");
             return 2;
         }
         if (strcmp(argv[i], "--emit-c") == 0) {

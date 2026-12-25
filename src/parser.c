@@ -245,14 +245,13 @@ static int is_type_start(const Token *token)
     (token_is(token, "struct") || token_is(token, "union") || token_is(token, "enum"))) ||
     (token && token->type == TOKEN_IDENTIFIER);
 }
-/* Return the token index immediately after a type specifier, or start if invalid. */
 
 static size_t scan_type_end(const Parser *parser, size_t start)
 {
     if (start >= parser->token_count) return start;
     const Token *first = &parser->tokens[start];
     if (first->type == TOKEN_IDENTIFIER) {
-        size_t i = start + 1; /* user-defined or fixed-width integer type */
+        size_t i = start + 1;
         while (i < parser->token_count &&
             (token_is(&parser->tokens[i], "const") ||
         token_is(&parser->tokens[i], "volatile"))) i++;
@@ -285,11 +284,9 @@ static size_t scan_type_end(const Parser *parser, size_t start)
         i++;
     } else if (i < parser->token_count && is_builtin_type_word(&parser->tokens[i])) {
         i++;
-        /* C-style repeated long: long long int. */
         while (i < parser->token_count && token_is(&parser->tokens[i], "long")) i++;
     } else if (saw_modifier && custom_type_after_qualifier &&
     i < parser->token_count && parser->tokens[i].type == TOKEN_IDENTIFIER) {
-        /* Qualified user-defined type, e.g. const Widget. */
         i++;
     } else if (!saw_modifier) {
         return start;
@@ -749,7 +746,7 @@ static ASTNode *parse_do_while(Parser *parser)
 
 static ASTNode *parse_struct(Parser *parser)
 {
-    advance(parser); /* struct */
+    advance(parser);
     const Token *name = current_token(parser);
     if (!name || name->type != TOKEN_IDENTIFIER) {
         parser_error(parser, name, "expected struct name");

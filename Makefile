@@ -1,7 +1,7 @@
 CC ?= cc
-CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic
+CFLAGS ?= -std=c11 -O3 -flto -DNDEBUG -Wall -Wextra -Wpedantic
 CPPFLAGS ?= -Isrc
-LDFLAGS ?=
+LDFLAGS ?= -s
 
 SOURCES = src/lexer.c src/parser.c src/semantic.c src/codegen.c src/main.c
 HEADERS = src/lexer.h src/parser.h src/semantic.h src/codegen.h
