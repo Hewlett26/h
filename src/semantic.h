@@ -35,5 +35,6 @@ typedef struct {
                                                                                   
 SemanticResult *semantic_analyze(const ASTNode *program);
 void semantic_result_free(SemanticResult *result);
+int semantic_user_name(const char *start, size_t length, int as_type);
 
 #endif

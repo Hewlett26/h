@@ -79,6 +79,34 @@ static void print_usage(FILE *stream)
           "  --version       Show compiler version\n", stream);
 }
 
+static int blank_comments(char *p)
+{
+    while (*p) {
+        if (*p == '"' || *p == '\'') {
+            char quote = *p++;
+            while (*p && *p != quote && *p != '\n') {
+                if (*p == '\\' && p[1]) p++;
+                p++;
+            }
+            if (*p == quote) p++;
+        } else if (p[0] == '/' && p[1] == '/') {
+            while (*p && *p != '\n') *p++ = ' ';
+        } else if (p[0] == '/' && p[1] == '*') {
+            char *end = strstr(p + 2, "*/");
+            if (!end) {
+                fputs("Error: unterminated block comment.\n", stderr);
+                return 0;
+            }
+            for (end += 2; p < end; p++)
+                if (*p != '\n') *p = ' ';
+        } else {
+            if (*p == '\r' && p[1] == '\n') *p = ' ';
+            p++;
+        }
+    }
+    return 1;
+}
+
 static int parse_options(int argc, char **argv, Options *options)
 {
     options->source_path = NULL;
@@ -95,7 +123,7 @@ static int parse_options(int argc, char **argv, Options *options)
             return 2;
         }
         if (strcmp(argv[i], "--version") == 0) {
-            puts("HCl 0.1.1");
+            puts("HCl 0.1.2");
             return 2;
         }
         if (strcmp(argv[i], "--emit-c") == 0) {
@@ -360,6 +388,10 @@ int main(int argc, char **argv)
     }
 
     size_t token_count = 0;
+    if (!blank_comments(source)) {
+        free(source);
+        return 1;
+    }
     Token *tokens = lexer_tokenize(source, &token_count);
     if (!tokens) {
         fputs("Error: tokenization failed.\n", stderr);

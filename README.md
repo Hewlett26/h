@@ -47,7 +47,7 @@ HCl will be created at `build/hcl`.
 ## Compile a program
 
 ```bash
-./build/h examples/hello.hc
+./build/hcl examples/hello.hc
 ```
 
 That creates an executable called `examples/hello`. Run it with:
@@ -59,14 +59,14 @@ That creates an executable called `examples/hello`. Run it with:
 Or compile and run in one go:
 
 ```bash
-./build/h --run examples/hello.hc
+./build/hcl --run examples/hello.hc
 ```
 
 You can choose which C compiler HCl uses:
 
 ```bash
-./build/h --cc gcc examples/hello.hc
-./build/h --cc clang examples/hello.hc
+./build/hcl --cc gcc examples/hello.hc
+./build/hcl --cc clang examples/hello.hc
 ```
 
 You can also set `HCC=gcc` or `HCC=clang` in your environment.
@@ -107,14 +107,22 @@ Quoted headers next to an H source file are also searched when compiling.
 
 This is the beginning of C interoperability, not the whole thing. H does not yet read arbitrary C header declarations into its own type checker. Calling functions or using custom types declared only in a C header may therefore need additional H declarations or compiler support that is not in this version.
 
+## Strings
+
+`+`, `+=`, `==`, `!=` and `.length` (in bytes) work, and `input()` returns a new string each time.
+
+Built strings held by local variables and parameters are freed automatically. Strings stored in struct fields, array elements or through pointers live until the program exits. Strings can be ordered with `<`, `<=`, `>` and `>=`; this is byte-by-byte dictionary order, as with C `strcmp`. Global strings can be initialized with expressions, evaluated when `main` starts (global string arrays need literals). C code must not keep a string pointer after its H owner has gone.
+
+In the generated C, names declared in H (except `main`) get an `hu_` prefix so they cannot clash with C. C code in your own headers cannot refer to them by their plain names.
+
 ## Current limits
 
 - `for` loops currently work with `range(...)`, not arbitrary collections.
 - List literals and automatic collection iteration are not implemented.
 - `try/catch` is not implemented.
-- String concatenation and `string.length` are not implemented.
+- Strings cannot contain embedded NUL characters.
+- Arrays cannot be passed directly to pointer parameters.
 - C header declarations are not automatically imported into H's semantic analysis.
-- `input()` reuses an internal buffer; a later call replaces the previous result.
 - `--run` does not forward command-line arguments to the compiled program.
 - The compiler driver currently uses POSIX process and file APIs. Windows is not supported by this version.
 
@@ -179,6 +187,10 @@ The test suite covers the included language examples and a local C header includ
 The immediate goal is to make the language and compiler reliable. Later, I'd like H to have more complete C interoperability and additional compilation targets. For now, the C backend keeps the compiler small and lets me focus on the language itself.
 
 H started as an attempt to make C a little nicer to write. It grew into a language and compiler of its own. I'm seeing how far I can take it.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ## Licence
 

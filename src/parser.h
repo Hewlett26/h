@@ -57,6 +57,8 @@ typedef struct {
 
 struct ASTNode {
     ASTNodeType type;
+    unsigned char str, global, has_goto;
+    unsigned int id;
     union {
         struct { ASTNodeList statements; } program;
         struct {

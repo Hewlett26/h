@@ -41,3 +41,9 @@ test: $(TARGET)
 	HCC="$(CC)" ./$(TARGET) --run examples/zero_initializer.hc
 	printf 'Hewlett\n' | HCC="$(CC)" ./$(TARGET) --run examples/input.hc
 	printf 'without prompt\n' | HCC="$(CC)" ./$(TARGET) --run examples/input_no_prompt.hc
+	HCC="$(CC)" ./$(TARGET) -o build/strings tests/strings.hc
+	./build/strings < tests/strings.in | diff - tests/strings.out
+	HCC="$(CC)" ./$(TARGET) -o build/fixes tests/fixes.hc
+	./build/fixes | diff - tests/fixes.out
+	HCC="$(CC)" ./$(TARGET) -o build/names tests/names.hc
+	./build/names | diff - tests/names.out

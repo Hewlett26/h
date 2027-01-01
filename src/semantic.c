@@ -29,6 +29,8 @@ struct Symbol {
     SymbolKind kind;
     FunctionInfo *function;
     Symbol *next;
+    int is_global;
+    unsigned int id;
 };
 
 struct Scope {
@@ -203,6 +205,62 @@ static Symbol *lookup(Scope *scope, SourceSlice name)
     return NULL;
 }
 
+typedef struct {
+    SourceSlice name;
+    int is_type;
+} UserName;
+
+static UserName *user_names;
+static size_t user_name_count, user_name_capacity;
+static int user_names_sorted;
+
+static int compare_names(const void *left, const void *right)
+{
+    const SourceSlice *a = &((const UserName *)left)->name, *b = &((const UserName *)right)->name;
+    size_t length = a->length < b->length ? a->length : b->length;
+    int order = memcmp(a->start, b->start, length);
+    return order ? order : (a->length > b->length) - (a->length < b->length);
+}
+
+static void note_name(Analyzer *a, SourceSlice name, int is_type)
+{
+    if (!name.start || !name.length || (name.length == 4 && !memcmp(name.start, "main", 4)))
+        return;
+    if (user_name_count == user_name_capacity) {
+        size_t capacity = user_name_capacity ? user_name_capacity * 2 : 64;
+        UserName *grown = realloc(user_names, capacity * sizeof(*grown));
+        if (!grown) {
+            report(a, "out of memory recording a name", name);
+            return;
+        }
+        user_names = grown;
+        user_name_capacity = capacity;
+    }
+    user_names[user_name_count++] = (UserName){name, is_type};
+    user_names_sorted = 0;
+}
+
+int semantic_user_name(const char *start, size_t length, int as_type)
+{
+    if (!user_name_count)
+        return 0;
+    if (!user_names_sorted) {
+        qsort(user_names, user_name_count, sizeof(*user_names), compare_names);
+        size_t kept = 0;
+        for (size_t i = 1; i < user_name_count; i++) {
+            if (compare_names(&user_names[kept], &user_names[i]))
+                user_names[++kept] = user_names[i];
+            else
+                user_names[kept].is_type |= user_names[i].is_type;
+        }
+        user_name_count = kept + 1;
+        user_names_sorted = 1;
+    }
+    UserName key = {{start, length}, 0};
+    const UserName *found = bsearch(&key, user_names, user_name_count, sizeof(*user_names), compare_names);
+    return found && (!as_type || found->is_type);
+}
+
 static Symbol *declare_symbol(Analyzer *a, Scope *scope, SourceSlice name,
                               SemanticType type, SymbolKind kind)
 {
@@ -219,11 +277,13 @@ static Symbol *declare_symbol(Analyzer *a, Scope *scope, SourceSlice name,
         report(a, "out of memory while creating symbol", name);
         return NULL;
     }
+    note_name(a, name, kind == SYMBOL_TYPE);
     symbol->name = name;
     symbol->type = type;
     symbol->kind = kind;
     symbol->next = scope->symbols;
     scope->symbols = symbol;
+    symbol->is_global = !scope->parent;
     scope_index(scope, symbol);
     return symbol;
 }
@@ -746,7 +806,32 @@ static SemanticType analyze_call(Analyzer *a, const ASTNode *node)
     return fn ? fn->return_type : symbol->type;
 }
 
+static int uses_strings, has_goto;
+static unsigned int next_id;
+
+static int plain_string(SemanticType t)
+{
+    return t.kind == TYPE_STRING && !t.pointer_depth && !t.array_depth;
+}
+
+static void mark(const ASTNode *node, int str)
+{
+    ((ASTNode *)node)->str = (unsigned char)str;
+}
+
+static SemanticType analyze_expr_type(Analyzer *a, const ASTNode *node);
+
 static SemanticType analyze_expr(Analyzer *a, const ASTNode *node)
+{
+    SemanticType type = analyze_expr_type(a, node);
+    if (node)
+        mark(node, plain_string(type));
+    return type;
+}
+
+static int integer_constant_value(const ASTNode *node, long long *value);
+
+static SemanticType analyze_expr_type(Analyzer *a, const ASTNode *node)
 {
     if (!node)
         return error_type();
@@ -771,6 +856,8 @@ static SemanticType analyze_expr(Analyzer *a, const ASTNode *node)
         if (!s) { report(a, "use of an undeclared identifier", name); return error_type(); }
         if (s->kind == SYMBOL_FUNCTION) { report(a, "function name used without a call", name); return error_type(); }
         if (s->kind == SYMBOL_TYPE) { report(a, "type name used as a value", name); return error_type(); }
+        ((ASTNode *)node)->global = (unsigned char)s->is_global;
+        ((ASTNode *)node)->id = s->id;
         return s->type;
     }
     case AST_UNARY_EXPR: {
@@ -824,10 +911,15 @@ static SemanticType analyze_expr(Analyzer *a, const ASTNode *node)
             return bool_type();
         }
         if (op == TOKEN_EQUAL || op == TOKEN_NOT_EQUAL) {
+            if (plain_string(l) && plain_string(r)) uses_strings = 1;
             if (!assignable(l, r) && !assignable(r, l)) report(a, "equality operands have incompatible types", (SourceSlice){0});
             return bool_type();
         }
         if (op == TOKEN_LESS || op == TOKEN_GREATER || op == TOKEN_LESS_EQUAL || op == TOKEN_GREATER_EQUAL) {
+            if (plain_string(l) && plain_string(r)) {
+                uses_strings = 1;
+                return bool_type();
+            }
             if (!(type_is_numeric(l) && type_is_numeric(r)) &&
                 !(l.pointer_depth && r.pointer_depth && type_same(l, r)))
                 report(a, "relational operators require compatible numeric or pointer operands", (SourceSlice){0});
@@ -838,11 +930,15 @@ static SemanticType analyze_expr(Analyzer *a, const ASTNode *node)
             if (!type_is_integer(l) || !type_is_integer(r)) report(a, "operator requires integer operands", (SourceSlice){0});
             return numeric_promote(l, r);
         }
+        if (op == TOKEN_PLUS && plain_string(l) && plain_string(r)) {
+            uses_strings = 1;
+            return type_make(TYPE_STRING);
+        }
+        long long divisor = 1;
+        if ((op == TOKEN_DIVIDE || op == TOKEN_MODULO) && type_is_integer(l) && type_is_integer(r) &&
+            integer_constant_value(node->as.binary_expr.right, &divisor) && !divisor)
+            report(a, "division by zero", (SourceSlice){0});
         if (!type_is_numeric(l) || !type_is_numeric(r)) {
-            if (op == TOKEN_PLUS && l.kind == TYPE_STRING && r.kind == TYPE_STRING) {
-                report(a, "string concatenation is not supported by this compiler version", (SourceSlice){0});
-                return error_type();
-            }
             report(a, "arithmetic operator requires numeric operands", (SourceSlice){0});
             return error_type();
         }
@@ -871,8 +967,10 @@ static SemanticType analyze_expr(Analyzer *a, const ASTNode *node)
         }
         if (object.kind != TYPE_STRUCT) {
             if (object.kind == TYPE_STRING && slice_is(node->as.member_expr.member, "length")) {
-                report(a, "string.length is not supported by this compiler version", node->as.member_expr.member);
-                return error_type();
+                uses_strings = 1;
+                SemanticType length = type_make(TYPE_INT);
+                length.bit_width = 32;
+                return length;
             }
             report(a, "member access requires a structure", node->as.member_expr.member);
             return error_type();
@@ -910,6 +1008,32 @@ static SemanticType analyze_expr(Analyzer *a, const ASTNode *node)
     default:
         report(a, "AST node is not a valid expression", (SourceSlice){0});
         return error_type();
+    }
+}
+
+static int mentions(const ASTNode *node, SourceSlice name)
+{
+    if (!node)
+        return 0;
+    switch (node->type) {
+    case AST_IDENTIFIER: return slice_equal(node->as.identifier.name, name);
+    case AST_UNARY_EXPR: return mentions(node->as.unary_expr.operand, name);
+    case AST_BINARY_EXPR:
+        return mentions(node->as.binary_expr.left, name) || mentions(node->as.binary_expr.right, name);
+    case AST_INDEX_EXPR:
+        return mentions(node->as.index_expr.object, name) || mentions(node->as.index_expr.index, name);
+    case AST_MEMBER_EXPR: return mentions(node->as.member_expr.object, name);
+    case AST_CALL_EXPR:
+        for (size_t i = 0; i < node->as.call_expr.arguments.count; ++i)
+            if (mentions(node->as.call_expr.arguments.items[i], name))
+                return 1;
+        return 0;
+    case AST_ARRAY_INITIALIZER:
+        for (size_t i = 0; i < node->as.list.elements.count; ++i)
+            if (mentions(node->as.list.elements.items[i], name))
+                return 1;
+        return 0;
+    default: return 0;
     }
 }
 
@@ -982,6 +1106,7 @@ static void collect_labels(Analyzer *a, const ASTNode *node)
         break;
     case AST_LABEL: {
         SourceSlice name = node->as.label.name;
+        note_name(a, name, 0);
         if (slice_array_contains(a->labels.labels, a->labels.label_count, name))
             report(a, "duplicate label in function", name);
         else if (!append_slice(&a->labels.labels, &a->labels.label_count,
@@ -1094,17 +1219,20 @@ static void analyze_function(Analyzer *a, const ASTNode *node)
     a->scope = function_scope;
     a->current_return = fn->return_type;
     a->in_function = 1;
+    has_goto = 0;
 
     for (size_t i = 0; i < node->as.function.parameters.count; ++i) {
         const ASTNode *param = node->as.function.parameters.items[i];
         if (!param || param->type != AST_PARAMETER) continue;
         SemanticType pt = fn->parameter_types[i];
+        if (plain_string(pt)) { mark(param, 1); uses_strings = 1; }
         (void)declare_symbol(a, a->scope, param->as.parameter.name, pt, SYMBOL_VARIABLE);
     }
     if (node->as.function.body && node->as.function.body->type == AST_BLOCK) {
         collect_labels(a, node->as.function.body);
         analyze_block(a, node->as.function.body, 0);
         resolve_function_gotos(a);
+        ((ASTNode *)node)->has_goto = (unsigned char)has_goto;
         if (fn->return_type.kind != TYPE_VOID &&
             !statement_always_returns(node->as.function.body))
             report(a, "non-void function may finish without returning a value", name);
@@ -1196,7 +1324,23 @@ static void analyze_statement(Analyzer *a, const ASTNode *node)
         if (node->as.variable_declaration.value && !empty_array_initializer &&
             !assignable(declared, value))
             report(a, "initializer is incompatible with declared variable type", name);
-        (void)declare_symbol(a, a->scope, name, declared, SYMBOL_VARIABLE);
+        if (declared.kind == TYPE_STRING && !declared.pointer_depth) {
+            uses_strings = 1;
+            mark(node, !node->as.variable_declaration.array_size && !declared.array_depth);
+            ((ASTNode *)node)->global = !a->scope->parent;
+            const ASTNode *init = node->as.variable_declaration.value;
+            if (!a->scope->parent && init && init->type == AST_ARRAY_INITIALIZER)
+                for (size_t i = 0; i < init->as.list.elements.count; ++i)
+                    if (init->as.list.elements.items[i]->type != AST_STRING)
+                        report(a, "a global string array can only be initialized with literals", name);
+        }
+        if (a->scope->parent && mentions(node->as.variable_declaration.value, name))
+            report(a, "a variable cannot be used in its own initializer", name);
+        Symbol *added = declare_symbol(a, a->scope, name, declared, SYMBOL_VARIABLE);
+        if (added && node->str && a->scope->parent) {
+            added->id = ++next_id;
+            ((ASTNode *)node)->id = added->id;
+        }
         break;
     }
     case AST_ASSIGNMENT: {
@@ -1215,8 +1359,32 @@ static void analyze_statement(Analyzer *a, const ASTNode *node)
                 report(a, "cannot infer a variable type from this value",
                        target->as.identifier.name);
             } else {
-                (void)declare_symbol(a, a->scope, target->as.identifier.name,
-                                     rhs, SYMBOL_VARIABLE);
+                SourceSlice name = target->as.identifier.name;
+                ASTNode *value = node->as.assignment.value;
+                if (rhs.array_depth) {
+                    report(a, "cannot infer a variable type from an array", name);
+                    break;
+                }
+                const char *ctype = "__auto_type";
+                if (plain_string(rhs)) ctype = "string";
+                else if (!rhs.pointer_depth && rhs.kind == TYPE_CHAR) ctype = "char";
+                else if (!rhs.pointer_depth && rhs.kind == TYPE_BOOL) ctype = "bool";
+                Symbol *added = declare_symbol(a, a->scope, name, rhs, SYMBOL_VARIABLE);
+                ASTNode *decl = (ASTNode *)node;
+                ast_free((ASTNode *)target);
+                decl->type = AST_VARIABLE_DECLARATION;
+                decl->as.variable_declaration.name = name;
+                decl->as.variable_declaration.declared_type = (SourceSlice){ctype, strlen(ctype)};
+                decl->as.variable_declaration.array_size = NULL;
+                decl->as.variable_declaration.value = value;
+                decl->str = (unsigned char)plain_string(rhs);
+                decl->global = 0;
+                decl->id = 0;
+                if (decl->str && added) {
+                    uses_strings = 1;
+                    added->id = ++next_id;
+                    decl->id = added->id;
+                }
             }
             break;
         }
@@ -1224,6 +1392,12 @@ static void analyze_statement(Analyzer *a, const ASTNode *node)
         if (!node_is_lvalue(target))
             report(a, "assignment target is not assignable", (SourceSlice){0});
         SemanticType lhs = analyze_expr(a, target);
+        if (target && target->type == AST_MEMBER_EXPR && target->as.member_expr.object->str)
+            report(a, "string.length is read-only", target->as.member_expr.member);
+        if (op == TOKEN_PLUS_ASSIGN && plain_string(lhs) && plain_string(rhs)) {
+            uses_strings = 1;
+            break;
+        }
         if (lhs.kind != TYPE_ERROR && lhs.is_const)
             report(a, "cannot assign to a const-qualified object", (SourceSlice){0});
         if (op == TOKEN_ASSIGN && lhs.array_depth)
@@ -1302,6 +1476,7 @@ static void analyze_statement(Analyzer *a, const ASTNode *node)
         if (!a->loop_depth) report(a, "continue used outside a loop", (SourceSlice){0});
         break;
     case AST_GOTO:
+        has_goto = 1;
                                                                                    
         break;
     case AST_LABEL:
@@ -1349,6 +1524,12 @@ static void analyze_statement(Analyzer *a, const ASTNode *node)
             Symbol *f = calloc(1, sizeof(*f));
             if (!f) { report(a, "out of memory registering structure field", field->as.struct_field.name); continue; }
             f->name = field->as.struct_field.name; f->type = ft;
+            note_name(a, f->name, 0);
+            if (ft.kind == TYPE_STRUCT && !ft.pointer_depth) {
+                StructInfo *inner = find_struct(a, ft.name);
+                if (!inner || !inner->fields || slice_equal(ft.name, node->as.struct_declaration.name))
+                    report(a, "a struct field needs a previously defined struct or a pointer", f->name);
+            }
             f->next = info->fields; info->fields = f;
         }
         break;
@@ -1461,6 +1642,7 @@ static void register_top_level(Analyzer *a, const ASTNode *program)
             FunctionInfo *fn = calloc(1, sizeof(*fn));
             if (!fn) { report(a, "out of memory registering function", node->as.function.name); continue; }
             fn->return_type = ret;
+            if (plain_string(ret)) { mark(node, 1); uses_strings = 1; }
             fn->parameter_count = node->as.function.parameters.count;
             if (fn->parameter_count) {
                 fn->parameter_types = calloc(fn->parameter_count, sizeof(*fn->parameter_types));
@@ -1485,6 +1667,9 @@ SemanticResult *semantic_analyze(const ASTNode *program)
     SemanticResult *out = calloc(1, sizeof(*out));
     if (!out) return NULL;
     Analyzer a = {0};
+    uses_strings = 0;
+    user_name_count = 0;
+    next_id = 0;
     a.scope = scope_new(NULL);
     if (!a.scope) { free(out); return NULL; }
     if (!program || program->type != AST_PROGRAM) {
@@ -1505,6 +1690,7 @@ SemanticResult *semantic_analyze(const ASTNode *program)
                     continue;
                 }
                 info->name = name;
+                note_name(&a, name, 1);
                 info->next = a.structs;
                 a.structs = info;
             }
@@ -1528,6 +1714,8 @@ SemanticResult *semantic_analyze(const ASTNode *program)
             analyze_statement(&a, n);
         }
     }
+    if (program)
+        mark(program, uses_strings);
     *out = a.result;
     scope_free(a.scope);
     while (a.structs) {

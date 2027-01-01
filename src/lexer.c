@@ -615,19 +615,7 @@ Token *lexer_tokenize(const char *source, size_t *token_count)
 
 
             if (current_char(&lexer) == '\n') {
-
-                const char *start = lexer.source + lexer.position;
-
-                size_t line = lexer.line, column = lexer.column;
-
-advance(&lexer);
-
-                if (!emit_token(&lexer, TOKEN_NEWLINE, start, 1, line, column)) {
-
-                    success = 0; break;
-
-                }
-
+                advance(&lexer);
                 lexer.at_line_start = 1;
 
                 continue;

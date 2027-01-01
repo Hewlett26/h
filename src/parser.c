@@ -9,6 +9,7 @@ typedef struct {
     size_t position;
     size_t errors;
     int fatal;
+    int depth;
 } Parser;
 
 static ASTNode *parse_expression(Parser *parser, int min_precedence);
@@ -476,7 +477,24 @@ static ASTNode *parse_postfix(Parser *parser)
     return expression;
 }
 
+static ASTNode *parse_unary_inner(Parser *parser);
+
 static ASTNode *parse_unary(Parser *parser)
+{
+    if (parser->depth >= 2000) {
+        if (!parser->fatal)
+            fputs("Parser error: expression is nested too deeply.\n", stderr);
+        parser->fatal = 1;
+        parser->errors++;
+        return NULL;
+    }
+    parser->depth++;
+    ASTNode *node = parse_unary_inner(parser);
+    parser->depth--;
+    return node;
+}
+
+static ASTNode *parse_unary_inner(Parser *parser)
 {
     const Token *token = current_token(parser);
     if (token && (token->type == TOKEN_PLUS || token->type == TOKEN_MINUS ||
